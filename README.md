@@ -1,58 +1,196 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# 🍽️ MealMate
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+**A Campus Food Reservation System**
 
-## About Laravel
+MealMate is a web-based food reservation system designed to make food ordering and reservation easier for students and food providers within a campus.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Students can browse available meals, check prices and stock, and reserve food ahead of time. Food providers can manage incoming reservations and update their reservation statuses.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+The system uses Laravel and MySQL to store and manage user accounts, food listings, and reservations.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## ✨ Features
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+### 👨‍🎓 Student
+- Create an account and log in.
+- Browse available food listings.
+- View meal descriptions, prices, and available stock.
+- Reserve meals by selecting a date, time, and quantity.
+- Add optional reservation notes.
+- View personal reservation history.
+- Cancel pending reservations.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+### 🏪 Food Provider
+- Log in using a provider account.
+- View food listings associated with their account.
+- View incoming student reservations.
+- Manage reservation statuses.
+- Monitor meal stock availability.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+### 🛡️ Administrator
+- Access the administrative dashboard.
+- View and manage registered users.
+- Manage user account status.
+- View reservation records.
 
-## Agentic Development
+---
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## 🛠️ Technologies Used
+
+| Technology | Purpose |
+|---|---|
+| PHP | Backend programming |
+| Laravel | Web application framework |
+| MySQL | Database management |
+| HTML | Web page structure |
+| CSS | User interface styling |
+| JavaScript | Frontend interactions |
+| Blade | Laravel templating engine |
+| Composer | PHP dependency management |
+| NPM | Frontend package management |
+
+---
+
+## 📋 Requirements
+
+Before installing MealMate, make sure you have:
+
+- PHP
+- Composer
+- Node.js and NPM
+- MySQL or XAMPP
+- Git
+
+---
+
+## 🚀 Installation Guide
+
+### 1. Clone the repository
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+git clone https://github.com/Newbie-boy-69/MealMate.git
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+### 2. Enter the project directory
 
-## Contributing
+```bash
+cd MealMate
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### 3. Install PHP dependencies
 
-## Code of Conduct
+```bash
+composer install
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+### 4. Install frontend dependencies
 
-## Security Vulnerabilities
+```bash
+npm install
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### 5. Configure environment variables
 
-## License
+Create your environment file:
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell, you can use:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 6. Generate the application key
+
+```bash
+php artisan key:generate
+```
+
+### 7. Configure the database
+
+Create a MySQL database named:
+
+```text
+mealmate_db
+```
+
+Update the following values in your `.env` file:
+
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=mealmate_db
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+Adjust the username and password according to your local MySQL configuration.
+
+### 8. Run database migrations
+
+```bash
+php artisan migrate
+```
+
+### 9. Build frontend assets
+
+```bash
+npm run build
+```
+
+### 10. Start the development server
+
+```bash
+php artisan serve
+```
+
+Open the application in your browser:
+
+```text
+http://127.0.0.1:8000
+```
+
+---
+
+## 🗄️ Database Structure
+
+MealMate currently uses the following main database tables:
+
+| Table | Description |
+|---|---|
+| users | Stores student, provider, and administrator accounts |
+| meals | Stores food listings, prices, stock, and provider ownership |
+| reservations | Stores student reservations and their statuses |
+
+The application uses Laravel Eloquent relationships to connect users, meals, and reservations.
+
+---
+
+## 📌 Project Status
+
+**Currently under development.**
+
+MealMate is being developed incrementally, with a focus on database integration, reservation management, and improving the experience for students and food providers.
+
+Features and documentation may change as development continues.
+
+---
+
+## 👨‍💻 Developer
+
+**Developed by:** Newbie-boy-69
+
+**Project:** MealMate
+
+**Repository:** https://github.com/Newbie-boy-69/MealMate
+
+---
+
+## 📄 License
+
+This project is currently intended for educational and development purposes. No separate project license has been specified yet.
