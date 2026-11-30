@@ -128,9 +128,15 @@ class ReservationController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (in_array($lockedReservation->status, ['Declined', 'Cancelled'])) {
+            $allowedTransitions = [
+                'Pending' => ['Confirmed', 'Declined'],
+                'Confirmed' => ['Ready'],
+                'Ready' => ['Completed'],
+            ];
+
+            if (!in_array($validated['status'], $allowedTransitions[$lockedReservation->status] ?? [], true)) {
                 throw ValidationException::withMessages([
-                    'status' => ['This reservation can no longer be updated.']
+                    'status' => ['This reservation status transition is not allowed.']
                 ]);
             }
 

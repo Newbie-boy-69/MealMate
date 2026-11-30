@@ -95,9 +95,9 @@ const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4)
 /* ---------- data layer (API: replace with fetch() calls to Laravel) ---------- */
 function seed(){
   const d={users:[
-    {id:'u1',name:'Admin',email:'admin@mealmate.test',password:'admin123',role:'admin',active:true},
-    {id:'u2',name:'Campus Canteen',email:'canteen@mealmate.test',password:'canteen123',role:'provider',active:true},
-    {id:'u3',name:'Juan Dela Cruz',email:'juan@mealmate.test',password:'juan123',role:'customer',active:true}],
+    {id:'u1',name:'Admin',email:'admin@mealmate.test',role:'admin',active:true},
+    {id:'u2',name:'Campus Canteen',email:'canteen@mealmate.test',role:'provider',active:true},
+    {id:'u3',name:'Juan Dela Cruz',email:'juan@mealmate.test',role:'customer',active:true}],
     meals:[],reservations:[],plans:{}};
   [['Chicken Adobo Rice','Lunch','Braised chicken in soy-vinegar sauce with steamed rice.',75,20],
    ['Tapsilog','Breakfast','Beef tapa, garlic rice and fried egg.',70,15],
@@ -113,6 +113,7 @@ function seed(){
 }
 let db=null;try{db=JSON.parse(localStorage.getItem('mm_db'))}catch(e){}
 if(!db||!db.users)db=seed();
+db.users=db.users.map(({password,...user})=>user);
 const save=()=>{try{localStorage.setItem('mm_db',JSON.stringify(db))}catch(e){}};
 save();
 let me=null,tab='',filters={q:'',cat:''};
@@ -378,6 +379,7 @@ async function startSession(u){
 
   await loadMealsFromMySQL();
   await loadReservationsFromMySQL();
+  if(u.role==='admin')await loadAdminUsers();
 
   render();
 }
@@ -394,7 +396,7 @@ async function restoreSession(){
     }
 
     const data = await response.json();
-    startSession(data.user);
+    await startSession(data.user);
 
   } catch (error) {
     me = null;
@@ -437,12 +439,12 @@ const views={
   const rs=db.reservations.filter(r=>r.providerId===me.id).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
   const next={Pending:['Confirmed','Declined'],Confirmed:['Ready'],Ready:['Completed']};
   return `<div class="bar"><h2>Customer Reservations</h2><span class="mute">${rs.filter(r=>r.status==='Pending').length} pending</span></div>`+(rs.length?table(['Customer','Meal','Qty','Date & time','Status','Update'],rs.map(r=>
-   `<tr><td>${esc(user(r.userId)?.name||'Unknown')}</td><td><b>${esc(r.mealName)}</b>${r.notes?`<div class="mute">${esc(r.notes)}</div>`:''}</td><td>${r.qty}</td><td>${r.date} ${r.time}</td><td>${pill(r.status)}</td>
+   `<tr><td>${esc(r.studentName||r.customer?.name||'Unknown')}</td><td><b>${esc(r.mealName)}</b>${r.notes?`<div class="mute">${esc(r.notes)}</div>`:''}</td><td>${r.qty}</td><td>${r.date} ${r.time}</td><td>${pill(r.status)}</td>
    <td><div class="acts">${(next[r.status]||[]).map(s=>btn('setstatus',s,`data-id="${r.id}" data-s="${s}"`,s==='Declined'?'danger sm':'sm')).join('')||'<span class="mute">—</span>'}</div></td></tr>`)):empty('No reservations received yet.'));
  },
  overview(){
-  const c=r=>db.users.filter(u=>u.role===r).length,rs=db.reservations;
-  return `<h2>System Overview</h2><div class="stats">${[['Customers',c('customer')],['Providers',c('provider')],['Food items',db.meals.length],['Reservations',rs.length],['Pending',rs.filter(r=>r.status==='Pending').length]].map(([l,v])=>`<div class="stat"><b>${v}</b>${l}</div>`).join('')}</div>`;
+  const c=r=>mysqlUsers.filter(u=>u.role===r).length,rs=db.reservations;
+  return `<h2>System Overview</h2><div class="stats">${[['Total users',mysqlUsers.length],['Customers',c('customer')],['Providers',c('provider')],['Food items',db.meals.length],['Reservations',rs.length],['Pending',rs.filter(r=>r.status==='Pending').length]].map(([l,v])=>`<div class="stat"><b>${v}</b>${l}</div>`).join('')}</div>`;
  },
  users(){
   return `<div class="bar"><h2>User Accounts</h2></div>`+
@@ -453,7 +455,7 @@ const views={
  records(){
   const rs=[...db.reservations].sort((a,b)=>b.created-a.created);
   return `<div class="bar"><h2>Reservation Records</h2></div>`+(rs.length?table(['Customer','Provider','Meal','Qty','Date & time','Status'],rs.map(r=>
-   `<tr><td>${esc(user(r.userId)?.name||'Deleted user')}</td><td>${esc(user(r.providerId)?.name||'—')}</td><td>${esc(r.mealName)}</td><td>${r.qty}</td><td>${r.date} ${r.time}</td><td>${pill(r.status)}</td></tr>`)):empty('No records.'));
+   `<tr><td>${esc(r.studentName||r.customer?.name||'Deleted user')}</td><td>${esc(user(r.providerId)?.name||'—')}</td><td>${esc(r.mealName)}</td><td>${r.qty}</td><td>${r.date} ${r.time}</td><td>${pill(r.status)}</td></tr>`)):empty('No records.'));
  }
 };
 
@@ -472,14 +474,39 @@ const A={
  tab: async function(d){
   tab = d.t;
 
-  if(me?.role === 'admin' && tab === 'users'){
+  if(me?.role === 'admin' && tab === 'overview'){
+    await Promise.all([
+      loadAdminUsers(),
+      loadMealsFromMySQL(),
+      loadReservationsFromMySQL()
+    ]);
+  } else if(me?.role === 'admin' && tab === 'users'){
     await loadAdminUsers();
   }
 
   render();
 },
- logout(){me=null;try{localStorage.removeItem('mm_me')}catch(e){}render.mode='login';render()},
- logout(){me=null;try{localStorage.removeItem('mm_me')}catch(e){}render.mode='login';render()},
+ async logout(){
+  try{
+   const response=await fetch('/logout',{
+    method:'POST',
+    headers:{
+     'Accept':'application/json',
+     'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content
+    },
+    credentials:'same-origin'
+   });
+   const data=await response.json().catch(()=>({}));
+
+   if(!response.ok)throw new Error(data.message||`Logout failed (${response.status}).`);
+
+   try{localStorage.removeItem('mm_me')}catch(e){}
+   window.location.reload();
+  }catch(error){
+   console.error(error);
+   toast(error instanceof TypeError?'Unable to connect to the server. Please try again.':error.message||'Unable to log out. Please try again.');
+  }
+ },
  reserve(d){const m=meal(d.id);openModal('Reserve: '+m.name,`<form data-form="reserve"><input type="hidden" name="mealId" value="${m.id}">
   <p class="mute">${peso(m.price)} each · ${m.stock} available</p><div class="two"><div><label>Date</label><input type="date" name="date" min="${today()}" value="${today()}" required></div>
   <div><label>Time</label><select name="time">${reserveTimes()}</select></div></div><label>Quantity</label><input type="number" name="qty" min="1" max="${m.stock}" value="1" required>
@@ -488,8 +515,61 @@ const A={
  addplan(d){planModal(d.id)},
  addslot(d){planModal('',d.d,d.s)},
  unplan(d){delete db.plans[me.id][d.k];save();render()},
- cancel(d){const r=db.reservations.find(x=>x.id===d.id);if(r?.status==='Pending'&&confirm('Cancel this reservation?')){setStatus(r,'Cancelled');toast('Reservation cancelled')}},
- setstatus(d){const r=db.reservations.find(x=>x.id===d.id);setStatus(r,d.s);toast('Marked as '+d.s)},
+ async cancel(d){
+  const r=db.reservations.find(x=>String(x.id)===String(d.id));
+  if(r?.status!=='Pending'||!confirm('Cancel this reservation?'))return;
+
+  try{
+   const response=await fetch(`/reservations/${encodeURIComponent(d.id)}/cancel`,{
+    method:'PATCH',
+    headers:{
+     'Accept':'application/json',
+     'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content
+    },
+    credentials:'same-origin'
+   });
+   const data=await response.json().catch(()=>({}));
+
+   if(!response.ok){
+    const message=data.errors?Object.values(data.errors).flat()[0]:data.message||`Failed to cancel reservation (${response.status}).`;
+    throw new Error(message);
+   }
+
+   await Promise.all([loadReservationsFromMySQL(),loadMealsFromMySQL()]);
+   render();
+   toast(data.message||'Reservation cancelled successfully!');
+  }catch(error){
+   console.error(error);
+   toast(error instanceof TypeError?'Unable to connect to the server. Please try again.':error.message||'Unable to cancel reservation. Please try again.');
+  }
+ },
+ async setstatus(d){
+  try {
+   const response=await fetch(`/reservations/${encodeURIComponent(d.id)}/status`,{
+    method:'PATCH',
+    headers:{
+     'Accept':'application/json',
+     'Content-Type':'application/json',
+     'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content
+    },
+    credentials:'same-origin',
+    body:JSON.stringify({status:d.s})
+   });
+   const data=await response.json().catch(()=>({}));
+
+   if(!response.ok){
+    const message=data.errors?Object.values(data.errors).flat()[0]:data.message||`Failed to update reservation (${response.status}).`;
+    throw new Error(message);
+   }
+
+   await Promise.all([loadReservationsFromMySQL(),loadMealsFromMySQL()]);
+   render();
+   toast(data.message||`Reservation marked as ${d.s}.`);
+  }catch(error){
+   console.error(error);
+   toast(error.message||'Unable to update reservation. Please try again.');
+  }
+ },
  toggle(d){const m=meal(d.id);m.available=!m.available;save();render()},
  editlist(d){const m=d.id?meal(d.id):{name:'',category:'Lunch',description:'',price:'',stock:10};
   openModal(d.id?'Edit food':'Add food',`<form data-form="listing"><input type="hidden" name="id" value="${d.id||''}"><label>Name</label><input name="name" value="${esc(m.name)}" required>
@@ -585,7 +665,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='q'){filters.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
 document.addEventListener('change',e=>{if(e.target.id==='cat'){filters.cat=e.target.value;render()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
-render();
+restoreSession();
 
 </script>
 </body>

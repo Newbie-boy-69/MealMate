@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Meal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class MealController extends Controller
 {
@@ -27,6 +29,35 @@ class MealController extends Controller
 
         return response()->json([
             'meals' => $query->orderBy('id')->get()
+        ]);
+    }
+
+    // Delete a provider's meal only when no active reservations depend on it.
+    public function destroy(Meal $meal)
+    {
+        $user = Auth::user();
+
+        if ($user->role !== 'provider' || (int) $meal->provider_id !== (int) $user->id) {
+            return response()->json([
+                'message' => 'Unauthorized.'
+            ], 403);
+        }
+
+        DB::transaction(function () use ($meal) {
+            $lockedMeal = Meal::whereKey($meal->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedMeal->reservations()->whereIn('status', ['Pending', 'Confirmed', 'Ready'])->exists()) {
+                throw ValidationException::withMessages([
+                    'meal' => ['This meal cannot be deleted while active reservations depend on it.']
+                ]);
+            }
+
+            // Historical reservations are retained; their nullable meal_id is set to null by the FK.
+            $lockedMeal->delete();
+        }, 3);
+
+        return response()->json([
+            'message' => 'Meal deleted successfully.'
         ]);
     }
 }

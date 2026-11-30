@@ -34,4 +34,5 @@ Route::middleware('auth')->group(function () {
     Route::patch('/reservations/{reservation}/cancel', [ReservationController::class, 'cancel']);
 
     Route::get('/meals', [MealController::class, 'index']);
+    Route::delete('/meals/{meal}', [MealController::class, 'destroy']);
 });
