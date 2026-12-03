@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Meal;
 use App\Models\Reservation;
+use App\Models\User;
+use App\Support\SystemSettings;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +20,7 @@ class ReservationController extends Controller
         $user = Auth::user();
 
         $query = Reservation::with([
-            'customer:id,name,email',
+            'customer:id,name,email,is_active',
             'provider:id,name,email',
             'meal:id,name'
         ]);
@@ -46,15 +49,33 @@ class ReservationController extends Controller
             ], 403);
         }
 
+        $options = SystemSettings::reservationOptions();
+        $timezone = SystemSettings::get('application_timezone');
+        $minimumDate = CarbonImmutable::now($timezone)->toDateString();
+        $maximumDate = CarbonImmutable::now($timezone)->addDays($options['max_advance_booking_days'])->toDateString();
+        $availableTimes = [];
+
+        for ($minutes = $this->timeToMinutes($options['reservation_start_time']); $minutes <= $this->timeToMinutes($options['reservation_end_time']); $minutes += 30) {
+            $availableTimes[] = sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+        }
+
         $validated = $request->validate([
             'meal_id' => ['required', 'exists:meals,id'],
-            'quantity' => ['required', 'integer', 'min:1'],
-            'reservation_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'reservation_time' => ['required', 'date_format:H:i'],
+            'quantity' => ['required', 'integer', 'min:'.$options['min_reservation_quantity'], 'max:'.$options['max_reservation_quantity']],
+            'reservation_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$minimumDate, 'before_or_equal:'.$maximumDate],
+            'reservation_time' => ['required', 'date_format:H:i', 'in:'.implode(',', $availableTimes)],
             'notes' => ['nullable', 'string', 'max:200'],
         ]);
 
         $reservation = DB::transaction(function () use ($validated) {
+            $customer = User::whereKey(Auth::id())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($customer->role !== 'customer' || !$customer->is_active) {
+                abort(403, 'Only active customers can make reservations.');
+            }
+
             $meal = Meal::whereKey($validated['meal_id'])
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -128,9 +149,11 @@ class ReservationController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (in_array($lockedReservation->status, ['Declined', 'Cancelled'])) {
+            $allowedTransitions = SystemSettings::reservationOptions()['status_transitions'];
+
+            if (!in_array($validated['status'], $allowedTransitions[$lockedReservation->status] ?? [], true)) {
                 throw ValidationException::withMessages([
-                    'status' => ['This reservation can no longer be updated.']
+                    'status' => ['This reservation status transition is not allowed.']
                 ]);
             }
 
@@ -174,9 +197,24 @@ class ReservationController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($lockedReservation->status !== 'Pending') {
+            $options = SystemSettings::reservationOptions();
+
+            if (! in_array($lockedReservation->status, $options['cancellation_statuses'], true)) {
                 throw ValidationException::withMessages([
-                    'status' => ['Only pending reservations can be cancelled.']
+                    'status' => ['This reservation status cannot be cancelled.']
+                ]);
+            }
+
+            $timezone = SystemSettings::get('application_timezone');
+            $scheduledAt = CarbonImmutable::createFromFormat(
+                'Y-m-d H:i',
+                $lockedReservation->reservation_date->format('Y-m-d').' '.substr((string) $lockedReservation->reservation_time, 0, 5),
+                $timezone,
+            );
+
+            if ($scheduledAt->lessThanOrEqualTo(CarbonImmutable::now($timezone)->addHours($options['cancellation_cutoff_hours']))) {
+                throw ValidationException::withMessages([
+                    'status' => ['The cancellation cutoff for this reservation has passed.'],
                 ]);
             }
 
@@ -198,5 +236,12 @@ class ReservationController extends Controller
         return response()->json([
             'message' => 'Reservation cancelled successfully!'
         ]);
+    }
+
+    private function timeToMinutes(string $time): int
+    {
+        [$hours, $minutes] = array_map('intval', explode(':', $time));
+
+        return $hours * 60 + $minutes;
     }
 }
