@@ -9,6 +9,7 @@ test('authenticated session survives a subsequent request and logout ends it', f
     $user = User::factory()->create([
         'role' => 'provider',
         'is_active' => true,
+        'provider_authorization_status' => 'Approved',
     ]);
 
     $this->postJson('/login', [

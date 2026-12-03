@@ -2,19 +2,39 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Meal;
+use App\Models\Reservation;
 use App\Models\User;
+use App\Support\SystemSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
     public function register(Request $request)
     {
+        $settings = SystemSettings::all();
+        $passwordRule = Password::min((int) $settings['password_min_length']);
+
+        if ($settings['password_require_mixed_case']) {
+            $passwordRule->mixedCase();
+        }
+
+        if ($settings['password_require_numbers']) {
+            $passwordRule->numbers();
+        }
+
+        if ($settings['password_require_symbols']) {
+            $passwordRule->symbols();
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255|unique:users,email',
-            'password' => 'required|string|min:6',
+            'password' => ['required', 'string', $passwordRule],
             'role' => 'required|in:customer,provider',
         ]);
 
@@ -25,6 +45,7 @@ class AuthController extends Controller
         $user->password = $validated['password'];
         $user->role = $validated['role'];
         $user->is_active = true;
+        $user->provider_authorization_status = $validated['role'] === 'provider' ? 'Pending' : null;
 
         $user->save();
 
@@ -32,13 +53,16 @@ class AuthController extends Controller
         $request->session()->regenerate();
 
         return response()->json([
-            'message' => 'Registration successful!',
+            'message' => $user->role === 'provider'
+                ? 'Account created successfully! Your Provider account is waiting for Admin authorization.'
+                : 'Registration successful!',
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
                 'is_active' => $user->is_active,
+                'provider_authorization_status' => $user->provider_authorization_status,
             ],
         ], 201);
     }
@@ -70,6 +94,7 @@ class AuthController extends Controller
                 'email' => $user->email,
                 'role' => $user->role,
                 'is_active' => $user->is_active,
+                'provider_authorization_status' => $user->provider_authorization_status,
             ],
         ]);
     }
@@ -94,6 +119,7 @@ class AuthController extends Controller
                 'email' => $user->email,
                 'role' => $user->role,
                 'is_active' => $user->is_active,
+                'provider_authorization_status' => $user->provider_authorization_status,
             ],
         ]);
     }
@@ -112,7 +138,8 @@ class AuthController extends Controller
             'name',
             'email',
             'role',
-            'is_active'
+            'is_active',
+            'provider_authorization_status'
         )->orderBy('name')->get();
 
         return response()->json([
@@ -139,12 +166,56 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $user->is_active = $validated['is_active'];
-        $user->save();
+        $user = DB::transaction(function () use ($user, $validated) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedUser->role === 'customer' && !$validated['is_active']) {
+                $this->cancelActiveCustomerReservations($lockedUser);
+            }
+
+            $lockedUser->is_active = $validated['is_active'];
+            $lockedUser->save();
+
+            return $lockedUser;
+        }, 3);
 
         return response()->json([
             'message' => 'User status updated successfully!',
             'user' => $user,
+        ]);
+    }
+
+    // Approve or reject a Provider application without changing account activity.
+    public function updateProviderAuthorization(Request $request, User $user)
+    {
+        if (Auth::user()->role !== 'admin') {
+            return response()->json([
+                'message' => 'Unauthorized.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'provider_authorization_status' => ['required', 'in:Approved,Rejected'],
+        ]);
+
+        $updatedUser = DB::transaction(function () use ($user, $validated) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedUser->role !== 'provider') {
+                throw ValidationException::withMessages([
+                    'user' => ['Only Provider accounts can receive Provider authorization.'],
+                ]);
+            }
+
+            $lockedUser->provider_authorization_status = $validated['provider_authorization_status'];
+            $lockedUser->save();
+
+            return $lockedUser;
+        }, 3);
+
+        return response()->json([
+            'message' => 'Provider authorization updated successfully.',
+            'user' => $updatedUser,
         ]);
     }
 
@@ -163,11 +234,53 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedUser->role === 'customer') {
+                $this->cancelActiveCustomerReservations($lockedUser);
+            }
+
+            $lockedUser->delete();
+        }, 3);
 
         return response()->json([
             'message' => 'User deleted successfully!',
         ]);
+    }
+
+    /**
+     * Cancel in-flight reservations and release their reserved meal stock once.
+     */
+    private function cancelActiveCustomerReservations(User $customer): void
+    {
+        $reservations = Reservation::where('customer_id', $customer->id)
+            ->whereIn('status', ['Pending', 'Confirmed', 'Ready'])
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $stockToRestore = [];
+
+        foreach ($reservations as $reservation) {
+            $reservation->status = 'Cancelled';
+            $reservation->save();
+
+            if ($reservation->meal_id !== null) {
+                $mealId = (int) $reservation->meal_id;
+                $stockToRestore[$mealId] = ($stockToRestore[$mealId] ?? 0) + (int) $reservation->quantity;
+            }
+        }
+
+        ksort($stockToRestore, SORT_NUMERIC);
+
+        foreach ($stockToRestore as $mealId => $quantity) {
+            $meal = Meal::whereKey($mealId)->lockForUpdate()->first();
+
+            if ($meal) {
+                $meal->increment('stock', $quantity);
+            }
+        }
     }
 
     // Logout

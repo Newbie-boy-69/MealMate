@@ -10,6 +10,37 @@ use Illuminate\Validation\ValidationException;
 
 class MealController extends Controller
 {
+    // Create a food listing for the authenticated provider.
+    public function store(Request $request)
+    {
+        $user = Auth::user();
+
+        if ($user->role !== 'provider') {
+            return response()->json([
+                'message' => 'Unauthorized.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'in:Breakfast,Lunch,Dinner,Snacks,Drinks'],
+            'description' => ['nullable', 'string'],
+            'price' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'stock' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $meal = Meal::create([
+            ...$validated,
+            'provider_id' => $user->id,
+            'available' => true,
+        ])->load('provider:id,name');
+
+        return response()->json([
+            'message' => 'Meal listed successfully.',
+            'meal' => $meal,
+        ], 201);
+    }
+
     // Get meals from MySQL.
     public function index()
     {

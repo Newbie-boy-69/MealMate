@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'role', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'role', 'is_active', 'provider_authorization_status'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -30,4 +30,11 @@ class User extends Authenticatable
         'is_active' => 'boolean',
     ];
 }
+
+    public function hasApprovedProviderAccess(): bool
+    {
+        return $this->role === 'provider'
+            && $this->is_active
+            && $this->provider_authorization_status === 'Approved';
+    }
 }
